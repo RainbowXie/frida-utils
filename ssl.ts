@@ -1,15 +1,18 @@
 /**
  * Initializes 'addresses' dictionary and NativeFunctions.
  */
-"use strict";
-rpc.exports = {
-  setssllib: function (name) {
-    console.log("setSSLLib => " + name);
-    libname = name;
-    initializeGlobals();
-    return;
-  },
-};
+// "use strict";
+// rpc.exports = {
+//   setssllib: function (name) {
+//     console.log("setSSLLib => " + name);
+//     libname = name;
+//     initializeGlobals();
+//     return;
+//   },
+// };
+import { TrafficAnalyzer } from "./traffic_analyzer";
+
+const analyzer = new TrafficAnalyzer();
 
 var addresses: Record<string, NativePointerValue> = {};
 var SSL_get_fd: NativeFunction<any, any> | Function | null = null;
@@ -86,7 +89,7 @@ function initializeGlobals() {
     return false;
   }
 }
-
+TrafficAnalyzer;
 function ipToNumber(ip: any) {
   var num = 0;
   if (ip == "") {
@@ -169,10 +172,11 @@ export function HookSSL() {
   initializeGlobals();
   Interceptor.attach(addresses["SSL_read"], {
     onEnter: function (args) {
-      var message = getPortsAndAddresses(SSL_get_fd!(args[0]), true);
-      message["ssl_session_id"] = getSslSessionId(args[0]);
-      message["function"] = "SSL_read";
-      this.message = message;
+      // var message = getPortsAndAddresses(SSL_get_fd!(args[0]), true);
+      // message["ssl_session_id"] = getSslSessionId(args[0]);
+      // message["function"] = "SSL_read";
+      // this.message = message;
+      this.ssl = args[0];
       this.buf = args[1];
     },
     onLeave: function (retval: any) {
@@ -180,18 +184,27 @@ export function HookSSL() {
       if (retval <= 0) {
         return;
       }
-      console.log(JSON.stringify(this.message), this.buf.readByteArray(retval));
+      // console.log(this.buf.readByteArray(retval));
+      analyzer.handleRead(this.ssl.toString(), readBuffer(this.buf, Number(retval))); // Magic
     },
   });
 
   Interceptor.attach(addresses["SSL_write"], {
     onEnter: function (args) {
-      var message = getPortsAndAddresses(SSL_get_fd!(args[0]), false);
-      message["ssl_session_id"] = getSslSessionId(args[0]);
-      message["function"] = "SSL_write";
-
-      console.log(JSON.stringify(message), args[1].readByteArray(Number(args[2])));
+      // var message = getPortsAndAddresses(SSL_get_fd!(args[0]), false);
+      // message["ssl_session_id"] = getSslSessionId(args[0]);
+      // message["function"] = "SSL_write";
+      // console.log(args[1].readByteArray(Number(args[2])));
+      analyzer.handleWrite(args[0].toString(), readBuffer(args[1], Number(args[2]))); // Magic
     },
     onLeave: function (retval) {},
   });
+}
+
+function readBuffer(ptr: NativePointer, length: number): Buffer {
+  const arrayBuf = ptr.readByteArray(length);
+  if (!arrayBuf) {
+    return Buffer.alloc(0); // 返回空 Buffer，避免 null 导致崩溃
+  }
+  return Buffer.from(arrayBuf);
 }
